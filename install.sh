@@ -5,6 +5,8 @@ trap 'echo "Install failed at line $LINENO." >&2' ERR
 
 echo "Script version: 1.0.1"
 
+# Extra grub-install arguments from the environment, for example --no-nvram in QEMU, whose
+# Open Firmware NVRAM has no "common" partition for the boot device.
 read -p "Enter hostname: " NEW_HOSTNAME
 echo
 read -sp "Enter root password: " ROOT_PASSWORD
@@ -69,6 +71,9 @@ EOF
 mkdir -p /usr/local/share/kbd/keymaps
 cp /mnt/usr/local/share/kbd/keymaps/ibook.map /usr/local/share/kbd/keymaps/ibook.map
 echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /etc/vconsole.conf
+# Before pacstrap: mkinitcpio's keymap hook reads it when the kernel is installed.
+mkdir -p /mnt/etc
+echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /mnt/etc/vconsole.conf
 
 # remove these from the list of packages to install for now
 #   linux-firmware \
@@ -128,7 +133,7 @@ curl -fsSL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/ma
 arch-chroot /mnt <<EOF
 set -e
 grub-mkconfig -o /boot/grub/grub.cfg
-grub-install
+grub-install ${GRUB_INSTALL_ARGS:-}
 ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime
 hwclock --systohc
 echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
@@ -144,8 +149,6 @@ systemctl enable systemd-networkd
 systemctl enable systemd-timesyncd
 useradd -m --system --shell \$(which bash) btop-monitor
 EOF
-
-echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /mnt/etc/vconsole.conf
 
 mkdir -p /mnt/root/.config
 cat > /mnt/root/.config/hyfetch.json <<EOF
