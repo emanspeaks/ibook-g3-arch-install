@@ -5,8 +5,10 @@ trap 'echo "Install failed at line $LINENO." >&2' ERR
 
 echo "Script version: 1.0.1"
 
-# Extra grub-install arguments from the environment, for example --no-nvram in QEMU, whose
-# Open Firmware NVRAM has no "common" partition for the boot device.
+# No nap in the idle loop while installing either: it is suspected of the G3's lockups and
+# idle-task panics.
+sysctl -q kernel.powersave-nap=0 || true
+
 read -p "Enter hostname: " NEW_HOSTNAME
 echo
 read -sp "Enter root password: " ROOT_PASSWORD
@@ -116,6 +118,17 @@ sed -i -E 's/^(UUID=\S+\s+none\s+swap\s+)defaults(\s)/\1defaults,pri=5\2/' /mnt/
 # Boot messages on screen: no "quiet" (the old default line stays, commented out).
 sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=.*)$/#\1\nGRUB_CMDLINE_LINUX_DEFAULT=""/' /mnt/etc/default/grub
 
+# Reboot 10 s after a kernel panic instead of halting.
+mkdir -p /mnt/etc/default/grub.d
+cat > /mnt/etc/default/grub.d/panic.cfg <<'EOF'
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT panic=10"
+EOF
+
+# No nap in the idle loop: suspected of the lockups and idle-task panics.
+cat > /mnt/etc/sysctl.d/90-no-nap.conf <<'EOF'
+kernel.powersave-nap = 0
+EOF
+
 IFACE=$(ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')
 MAC=$(cat /sys/class/net/$IFACE/address)
 cat > /mnt/etc/systemd/network/10-${IFACE}.link <<EOF
@@ -138,6 +151,8 @@ curl -fsSL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/ma
 arch-chroot /mnt <<EOF
 set -e
 grub-mkconfig -o /boot/grub/grub.cfg
+# Extra grub-install arguments from the environment, for example --no-nvram in QEMU, whose
+# Open Firmware NVRAM has no "common" partition for the boot device.
 grub-install ${GRUB_INSTALL_ARGS:-}
 ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime
 hwclock --systohc
