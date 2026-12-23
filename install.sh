@@ -110,6 +110,11 @@ pacstrap /mnt/ \
 mkdir -p /mnt/boot/grub
 mount -w /dev/sda2 /mnt/boot/grub
 genfstab -U /mnt > /mnt/etc/fstab
+# The swap partition after zram (priority 100), as set by hand on the first install.
+sed -i -E 's/^(UUID=\S+\s+none\s+swap\s+)defaults(\s)/\1defaults,pri=5\2/' /mnt/etc/fstab
+
+# Boot messages on screen: no "quiet" (the old default line stays, commented out).
+sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=.*)$/#\1\nGRUB_CMDLINE_LINUX_DEFAULT=""/' /mnt/etc/default/grub
 
 IFACE=$(ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')
 MAC=$(cat /sys/class/net/$IFACE/address)
