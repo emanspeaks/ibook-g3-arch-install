@@ -42,7 +42,7 @@ p
 q
 EOF
 hformat /dev/sda2
-mkfs.ext4 /dev/sda3
+mkfs.ext4 -F /dev/sda3
 mkswap /dev/sda4
 swapon /dev/sda4
 sync
