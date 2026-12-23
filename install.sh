@@ -1,6 +1,13 @@
 #!/bin/bash
+# Stop at the first failed step instead of carrying on to "Install complete!".
+set -euo pipefail
+trap 'echo "Install failed at line $LINENO." >&2' ERR
 
-echo "Script version: 1.0.0"
+echo "Script version: 1.0.1"
+
+# No nap in the idle loop while installing either: it is suspected of the G3's lockups and
+# idle-task panics.
+sysctl -q kernel.powersave-nap=0 || true
 
 read -p "Enter hostname: " NEW_HOSTNAME
 echo
@@ -11,12 +18,14 @@ echo
 # start block for root partition is block 57408 = 64 + 28*1024*2
 # start block for swap partition is block 71360576 = 57408 + 71303168
 # swap size is 6779584 [blocks] = 78140160 - 71360576
-umount /dev/sda2
-umount /dev/sda3
+umount /dev/sda2 || true
+umount /dev/sda3 || true
 swapoff -a
+# Clear any old partition map so mac-fdisk asks the same questions on every
+# disk: its "i" asks to confirm only when a map exists.
+dd if=/dev/zero of=/dev/sda bs=512 count=64 conv=fsync
 mac-fdisk /dev/sda <<EOF
 i
-y
 
 C
 64
@@ -37,7 +46,7 @@ p
 q
 EOF
 hformat /dev/sda2
-mkfs.ext4 /dev/sda3
+mkfs.ext4 -F /dev/sda3
 mkswap /dev/sda4
 swapon /dev/sda4
 sync
@@ -61,8 +70,12 @@ control alt keycode 66 = Console_2
 alt keycode 67 = Console_3
 control alt keycode 67 = Console_3
 EOF
+mkdir -p /usr/local/share/kbd/keymaps
 cp /mnt/usr/local/share/kbd/keymaps/ibook.map /usr/local/share/kbd/keymaps/ibook.map
 echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /etc/vconsole.conf
+# Before pacstrap: mkinitcpio's keymap hook reads it when the kernel is installed.
+mkdir -p /mnt/etc
+echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /mnt/etc/vconsole.conf
 
 # remove these from the list of packages to install for now
 #   linux-firmware \
@@ -96,9 +109,25 @@ pacstrap /mnt/ \
   gcc \
   zram-generator
 
-mkdir /mnt/boot/grub
+mkdir -p /mnt/boot/grub
 mount -w /dev/sda2 /mnt/boot/grub
 genfstab -U /mnt > /mnt/etc/fstab
+# The swap partition after zram (priority 100), as set by hand on the first install.
+sed -i -E 's/^(UUID=\S+\s+none\s+swap\s+)defaults(\s)/\1defaults,pri=5\2/' /mnt/etc/fstab
+
+# Boot messages on screen: no "quiet" (the old default line stays, commented out).
+sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=.*)$/#\1\nGRUB_CMDLINE_LINUX_DEFAULT=""/' /mnt/etc/default/grub
+
+# Reboot 10 s after a kernel panic instead of halting.
+mkdir -p /mnt/etc/default/grub.d
+cat > /mnt/etc/default/grub.d/panic.cfg <<'EOF'
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT panic=10"
+EOF
+
+# No nap in the idle loop: suspected of the lockups and idle-task panics.
+cat > /mnt/etc/sysctl.d/90-no-nap.conf <<'EOF'
+kernel.powersave-nap = 0
+EOF
 
 IFACE=$(ip -o link show | awk -F': ' '$2 != "lo" {print $2; exit}')
 MAC=$(cat /sys/class/net/$IFACE/address)
@@ -117,11 +146,14 @@ PasswordAuthentication yes
 EOF
 
 mkdir -p /mnt/opt/zig
-curl -sL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/main/zig.sh -o /mnt/opt/zig/build.sh
+curl -fsSL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/main/zig.sh -o /mnt/opt/zig/build.sh
 
 arch-chroot /mnt <<EOF
+set -e
 grub-mkconfig -o /boot/grub/grub.cfg
-grub-install
+# Extra grub-install arguments from the environment, for example --no-nvram in QEMU, whose
+# Open Firmware NVRAM has no "common" partition for the boot device.
+grub-install ${GRUB_INSTALL_ARGS:-}
 ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime
 hwclock --systohc
 echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
@@ -137,8 +169,6 @@ systemctl enable systemd-networkd
 systemctl enable systemd-timesyncd
 useradd -m --system --shell \$(which bash) btop-monitor
 EOF
-
-echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /mnt/etc/vconsole.conf
 
 mkdir -p /mnt/root/.config
 cat > /mnt/root/.config/hyfetch.json <<EOF
