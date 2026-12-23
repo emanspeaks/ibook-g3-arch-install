@@ -1,6 +1,9 @@
 #!/bin/bash
+# Stop at the first failed step instead of carrying on to "Install complete!".
+set -euo pipefail
+trap 'echo "Install failed at line $LINENO." >&2' ERR
 
-echo "Script version: 1.0.0"
+echo "Script version: 1.0.1"
 
 read -p "Enter hostname: " NEW_HOSTNAME
 echo
@@ -11,12 +14,14 @@ echo
 # start block for root partition is block 57408 = 64 + 28*1024*2
 # start block for swap partition is block 71360576 = 57408 + 71303168
 # swap size is 6779584 [blocks] = 78140160 - 71360576
-umount /dev/sda2
-umount /dev/sda3
+umount /dev/sda2 || true
+umount /dev/sda3 || true
 swapoff -a
+# Clear any old partition map so mac-fdisk asks the same questions on every
+# disk: its "i" asks to confirm only when a map exists.
+dd if=/dev/zero of=/dev/sda bs=512 count=64 conv=fsync
 mac-fdisk /dev/sda <<EOF
 i
-y
 
 C
 64
@@ -96,7 +101,7 @@ pacstrap /mnt/ \
   gcc \
   zram-generator
 
-mkdir /mnt/boot/grub
+mkdir -p /mnt/boot/grub
 mount -w /dev/sda2 /mnt/boot/grub
 genfstab -U /mnt > /mnt/etc/fstab
 
@@ -117,9 +122,10 @@ PasswordAuthentication yes
 EOF
 
 mkdir -p /mnt/opt/zig
-curl -sL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/main/zig.sh -o /mnt/opt/zig/build.sh
+curl -fsSL https://raw.githubusercontent.com/emanspeaks/ibook-g3-arch-install/main/zig.sh -o /mnt/opt/zig/build.sh
 
 arch-chroot /mnt <<EOF
+set -e
 grub-mkconfig -o /boot/grub/grub.cfg
 grub-install
 ln -sf /usr/share/zoneinfo/America/Chicago /etc/localtime
