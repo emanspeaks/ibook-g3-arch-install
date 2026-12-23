@@ -66,6 +66,7 @@ control alt keycode 66 = Console_2
 alt keycode 67 = Console_3
 control alt keycode 67 = Console_3
 EOF
+mkdir -p /usr/local/share/kbd/keymaps
 cp /mnt/usr/local/share/kbd/keymaps/ibook.map /usr/local/share/kbd/keymaps/ibook.map
 echo "KEYMAP=/usr/local/share/kbd/keymaps/ibook.map" > /etc/vconsole.conf
 
